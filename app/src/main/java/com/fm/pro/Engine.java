@@ -62,6 +62,18 @@ final class Engine {
         if (old != null) for (File f : old) if (!f.equals(d)) deleteRec(f);
     }
 
+    static synchronized void reset() { loader = null; }
+
+    static void saveCrash(Context c, Throwable t) {
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            t.printStackTrace(new java.io.PrintWriter(sw));
+            try (FileWriter w = new FileWriter(new File(c.getFilesDir(), "crash.txt"))) {
+                w.write("Android " + Build.VERSION.SDK_INT + " / " + Build.MODEL + "\n" + sw);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     static void deleteRec(File f) {
         File[] k = f.listFiles();
         if (k != null) for (File x : k) deleteRec(x);
