@@ -3,3 +3,4 @@
 -keep class rikka.** { *; }
 -keep class moe.shizuku.** { *; }
 -dontwarn **
+-dontobfuscate
