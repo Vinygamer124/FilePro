@@ -12,7 +12,7 @@ public class ShellService extends IShell.Stub {
     @Override public String exec(String cmd) {
         try {
             ProcessBuilder pb = new ProcessBuilder("sh", "-c", cmd);
-            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+            pb.redirectError(new java.io.File("/dev/null"));
             Process p = pb.start();
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             InputStream in = p.getInputStream();

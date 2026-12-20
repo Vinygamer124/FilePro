@@ -56,7 +56,7 @@ private fun Zoomable(path: String, onTap: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImageScreen(s: Screen.Images, nav: Nav) {
     val ctx = LocalContext.current
