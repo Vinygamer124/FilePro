@@ -1,0 +1,41 @@
+name: Build File Pro
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.10.2 }
+
+      # 1) ENGINE: toàn bộ code app (Compose, Media3, FFmpeg, Coil...) -> file engine-arm64.apk (chỉ làm "gói payload")
+      - name: Build engine
+        run: gradle :engine:assembleRelease --no-daemon
+      - name: Package engine
+        run: |
+          cp engine/build/outputs/apk/release/engine-release-unsigned.apk engine-arm64.apk
+          echo "SHA=$(sha256sum engine-arm64.apk | cut -d' ' -f1)" >> $GITHUB_ENV
+          echo "TAG=engine-${{ github.run_number }}" >> $GITHUB_ENV
+
+      # 2) STUB: APK siêu nhẹ chỉ chứa bộ nạp + Shizuku provider; trỏ tới engine ở bước 1
+      - name: Keystore (tuỳ chọn, secret KS_B64 / KS_PASS / KS_ALIAS)
+        env: { KS_B64: "${{ secrets.KS_B64 }}" }
+        run: if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > ks.jks; fi
+      - name: Build stub
+        env: { KS_PASS: "${{ secrets.KS_PASS }}", KS_ALIAS: "${{ secrets.KS_ALIAS }}" }
+        run: gradle :app:assembleRelease --no-daemon -Prepo=${{ github.repository }} -PengineTag=$TAG -PengineSha=$SHA -Prun=${{ github.run_number }}
+
+      - name: Release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk FilePro.apk
+          ls -l FilePro.apk engine-arm64.apk
+          gh release create $TAG engine-arm64.apk FilePro.apk --title "File Pro $TAG" --notes "FilePro.apk = bản cài (nhẹ). engine-arm64.apk = tải tự động khi mở app lần đầu."
+      - uses: actions/upload-artifact@v4
+        with: { name: FilePro, path: FilePro.apk }

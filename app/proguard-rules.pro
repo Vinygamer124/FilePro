@@ -1,0 +1,5 @@
+-keep class com.fm.pro.** { *; }
+-keep class com.fm.shared.** { *; }
+-keep class rikka.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn **
