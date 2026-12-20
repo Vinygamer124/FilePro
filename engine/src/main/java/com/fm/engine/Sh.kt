@@ -29,6 +29,12 @@ object Sh {
             .processNameSuffix("sh").version(1).daemon(false)
         try { Shizuku.bindUserService(a, conn) } catch (_: Throwable) {}
     }
+    private var asked = false
+    /** Request permission once per session (shows Shizuku dialog), otherwise bind the service. */
+    fun connect(ctx: Context) {
+        if (!available()) return
+        if (!granted()) { if (!asked) { asked = true; request() } } else bind(ctx)
+    }
     fun ready() = svc != null
     fun exec(c: String): String = try { svc?.exec(c) ?: "" } catch (e: Throwable) { "" }
     fun q(p: String) = "'" + p.replace("'", "'\\''") + "'"

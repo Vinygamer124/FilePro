@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,7 +97,7 @@ fun BrowseScreen(s: Screen, nav: Nav) {
     var sort by remember { mutableIntStateOf(0) }
     var hidden by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf<String?>(null) }
-    var sizes by remember(s, tick) { mutableStateOf<Map<String, Long>?>(null) }
+    val meas = remember(s, tick) { mutableStateMapOf<String, Meas>() }
     var dlg by remember { mutableStateOf<Dlg?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var prog by remember { mutableFloatStateOf(-1f) }
@@ -108,11 +109,19 @@ fun BrowseScreen(s: Screen, nav: Nav) {
         val r = withContext(Dispatchers.IO) { when (s) { is Screen.Dir -> Fs.list(s.path); is Screen.Filter -> Fs.byCat(s.cat); else -> emptyList() } }
         failed = r == null; items = r ?: emptyList(); sel = emptySet()
     }
-    val shown = remember(items, sort, hidden, query) {
+    LaunchedEffect(items) {
+        val l = items ?: return@LaunchedEffect
+        if (s !is Screen.Dir) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            l.filter { !it.isDir }.forEach { meas[it.path] = Meas(it.size, -1) }
+            for (d in l.filter { it.isDir && (hidden || !it.name.startsWith(".")) }) { meas[d.path] = Fs.measure(d.path) }
+        }
+    }
+    val shown = remember(items, sort, hidden, query, meas.size) {
         val qq = query
         val base = items.orEmpty().filter { hidden || !it.name.startsWith(".") }.filter { qq == null || it.name.contains(qq, true) }
         if (s is Screen.Dir) {
-            val c: Comparator<FItem> = when (sort) { 1 -> compareByDescending { it.size }; 2 -> compareByDescending { it.mod }; else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name } }
+            val c: Comparator<FItem> = when (sort) { 1 -> compareByDescending { meas[it.path]?.size ?: it.size }; 2 -> compareByDescending { it.mod }; else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name } }
             base.sortedWith(compareByDescending<FItem> { it.isDir }.then(c))
         } else base.sortedByDescending { it.mod }
     }
@@ -196,11 +205,6 @@ fun BrowseScreen(s: Screen, nav: Nav) {
                         listOf("Sắp xếp: Tên", "Sắp xếp: Dung lượng", "Sắp xếp: Ngày").forEachIndexed { i, t -> DropdownMenuItem({ Text(t) }, { sort = i; menu = false }, trailingIcon = { if (sort == i) Icon(Icons.Rounded.Check, null) }) }
                         DropdownMenuItem({ Text(if (hidden) "Ẩn tệp ẩn" else "Hiện tệp ẩn") }, { hidden = !hidden; menu = false })
                         if (dirPath != null) {
-                            DropdownMenuItem({ Text("Dung lượng thư mục") }, {
-                                menu = false
-                                val l = items.orEmpty()
-                                run("Đang tính dung lượng…") { p -> val m = HashMap<String, Long>(); l.forEachIndexed { i, f -> m[f.path] = if (f.isDir) Fs.sizeOfPath(f.path) else f.size; p((i + 1f) / l.size) }; sizes = m; null }
-                            })
                             DropdownMenuItem({ Text("Thư mục mới") }, { menu = false; dlg = Dlg.NewDir })
                         }
                     }
@@ -239,7 +243,7 @@ fun BrowseScreen(s: Screen, nav: Nav) {
                 }
                 shown.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Trống") }
                 else -> {
-                    val maxS = (sizes?.values?.maxOrNull() ?: 1L).coerceAtLeast(1)
+                    val maxS = (meas.values.maxOfOrNull { it.size } ?: 1L).coerceAtLeast(1)
                     val disk = remember { Vol("", Fs.root.path).total() }
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(shown, key = { it.path }) { f ->
@@ -253,13 +257,17 @@ fun BrowseScreen(s: Screen, nav: Nav) {
                                 headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = {
                                     Column {
-                                        Text((if (f.isDir) "Thư mục" else fmtSize(f.size)) + " · " + fmtDate(f.mod), style = MaterialTheme.typography.bodySmall)
-                                        sizes?.get(f.path)?.let { LinearProgressIndicator(progress = { it.toFloat() / maxS }, Modifier.fillMaxWidth().padding(top = 4.dp)) }
+                                        val m = meas[f.path]
+                                        Text(
+                                            if (f.isDir) (m?.let { (if (it.count >= 0) "${it.count} mục · " else "") + fmtSize(it.size) } ?: "Đang tính…")
+                                            else fmtSize(f.size) + " · " + fmtDate(f.mod),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        if (m != null && s is Screen.Dir) LinearProgressIndicator(progress = { m.size.toFloat() / maxS }, Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(RoundedCornerShape(3.dp)))
                                     }
                                 },
                                 trailingContent = {
                                     if (sel.isNotEmpty()) Checkbox(checked, null)
-                                    else sizes?.get(f.path)?.let { Text(fmtSize(it) + "\n" + String.format("%.2f%%", it * 100.0 / disk), style = MaterialTheme.typography.labelSmall) }
+                                    else meas[f.path]?.let { Text(String.format("%.2f%%", it.size * 100.0 / disk), style = MaterialTheme.typography.labelMedium) }
                                 })
                         }
                     }

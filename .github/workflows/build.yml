@@ -24,11 +24,18 @@ jobs:
           echo "TAG=engine-${{ github.run_number }}" >> $GITHUB_ENV
 
       # 2) STUB: APK siêu nhẹ chỉ chứa bộ nạp + Shizuku provider; trỏ tới engine ở bước 1
-      - name: Keystore (tuỳ chọn, secret KS_B64 / KS_PASS / KS_ALIAS)
-        env: { KS_B64: "${{ secrets.KS_B64 }}" }
-        run: if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > ks.jks; fi
+      # Chữ ký cố định: dùng secrets nếu có (an toàn hơn), nếu không dùng signing/filepro.jks có sẵn trong repo
+      - name: Keystore
+        env: { KS_B64: "${{ secrets.KS_B64 }}", S_PASS: "${{ secrets.KS_PASS }}", S_ALIAS: "${{ secrets.KS_ALIAS }}" }
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ks.jks
+            echo "KS_PASS=$S_PASS" >> $GITHUB_ENV; echo "KS_ALIAS=$S_ALIAS" >> $GITHUB_ENV
+          else
+            cp signing/filepro.jks ks.jks
+            echo "KS_PASS=filepro123" >> $GITHUB_ENV; echo "KS_ALIAS=filepro" >> $GITHUB_ENV
+          fi
       - name: Build stub
-        env: { KS_PASS: "${{ secrets.KS_PASS }}", KS_ALIAS: "${{ secrets.KS_ALIAS }}" }
         run: gradle :app:assembleRelease --no-daemon -Prepo=${{ github.repository }} -PengineTag=$TAG -PengineSha=$SHA -Prun=${{ github.run_number }}
 
       - name: Release

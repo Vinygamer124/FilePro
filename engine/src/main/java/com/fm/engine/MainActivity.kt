@@ -47,6 +47,9 @@ class MainActivity : ComponentActivity() {
     private var res: Resources? = null
     override fun getResources(): Resources = res ?: super.getResources()
 
+    // XML inflation (PlayerView layouts...) must find engine classes, not only stub classes
+    override fun getClassLoader(): ClassLoader = MainActivity::class.java.classLoader!!
+
     // Engine resources live in the downloaded engine.apk, not in the stub APK.
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
@@ -61,10 +64,12 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {}
     }
 
-    private val binderL = Shizuku.OnBinderReceivedListener { Sh.bind(this) }
+    private val binderL = Shizuku.OnBinderReceivedListener { Sh.connect(this) }
     private val permL = Shizuku.OnRequestPermissionResultListener { _, r -> if (r == PackageManager.PERMISSION_GRANTED) Sh.bind(this) }
 
     override fun onCreate(b: Bundle?) {
+        // Framework fragments (ReportFragment) can't be restored: stub ClassLoader doesn't know engine classes
+        b?.remove("android:fragments")
         super.onCreate(b)
         enableEdgeToEdge()
         try { Shizuku.addBinderReceivedListenerSticky(binderL); Shizuku.addRequestPermissionResultListener(permL) } catch (_: Throwable) {}
@@ -74,6 +79,10 @@ class MainActivity : ComponentActivity() {
             when { t.startsWith("image/") && u.scheme == "file" -> Screen.Images(listOf(s), 0); t.startsWith("video/") || t.startsWith("audio/") -> Screen.Video(s); else -> null }
         }
         setContent { FmTheme { Root(initial) } }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out); out.remove("android:fragments")
     }
 
     override fun onDestroy() {
@@ -90,7 +99,7 @@ fun Root(initial: Screen?) {
     var allowed by remember { mutableStateOf(hasAll()) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) allowed = hasAll() }
+        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) { allowed = hasAll(); Sh.connect(ctx) } }
         owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
     }
     if (!allowed) {
@@ -105,7 +114,7 @@ fun Root(initial: Screen?) {
         }
         return
     }
-    LaunchedEffect(Unit) { Sh.bind(ctx) }
+    LaunchedEffect(Unit) { Sh.connect(ctx) }
     val nav = remember { Nav(mutableStateListOf<Screen>(Screen.Home).also { if (initial != null) it.add(initial) }) }
     BackHandler(nav.stack.size > 1) { nav.pop() }
     when (val s = nav.stack.last()) {

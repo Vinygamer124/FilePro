@@ -10,12 +10,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.util.zip.*
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
 
 data class FItem(val path: String, val name: String, val isDir: Boolean, val size: Long, val mod: Long)
 data class Vol(val name: String, val path: String) {
     fun total() = StatFs(path).let { it.blockSizeLong * it.blockCountLong }
     fun free() = StatFs(path).let { it.blockSizeLong * it.availableBlocksLong }
 }
+
+data class Meas(val size: Long, val count: Int)
 
 object Clip { var items by androidx.compose.runtime.mutableStateOf<List<String>>(emptyList()); var move = false }
 
@@ -45,6 +49,17 @@ object Fs {
         return walk(root).filter { it.isFile && (if (cat == null) it.lastModified() > since && !it.name.startsWith(".") else catOf(it.name) == cat) }
             .map { FItem(it.path, it.name, false, it.length(), it.lastModified()) }
             .sortedByDescending { it.mod }.take(3000).toList()
+    }
+
+    suspend fun measure(p: String): Meas {
+        if (isShell(p)) return Meas(sizeOfPath(p), -1)
+        var size = 0L; var n = 0
+        for (e in walk(File(p))) {
+            if (e.path == p) continue
+            n++; if (e.isFile) size += e.length()
+            if (n % 256 == 0) coroutineContext.ensureActive()
+        }
+        return Meas(size, n)
     }
 
     fun sizeOf(f: File): Long = if (f.isFile) f.length() else walk(f).filter { it.isFile }.sumOf { it.length() }
